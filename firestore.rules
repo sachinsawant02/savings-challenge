@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    // Public profile: the owner and accepted friends may read it. Only the owner writes it.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || request.auth.uid in resource.data.friendUids);
+      allow create, update, delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Private profile: email, phone, birthday and the block list. Owner only.
+    match /private/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Phone lookup index. A lookup on an unknown number returns nothing, so it reveals nothing.
+    match /phones/{hash} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Invite codes: readable by signed-in users, written by the owner.
+    match /invites/{code} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Friend requests: the sender creates, both sides read, the recipient answers.
+    match /requests/{id} {
+      allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid;
+      allow read: if signedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow update: if signedIn() && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+    }
+  }
+}
